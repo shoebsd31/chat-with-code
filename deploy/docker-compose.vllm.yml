@@ -1,0 +1,86 @@
+# Chat with Code with self-hosted models on vLLM (OpenAI-compatible), next to the backend.
+#
+# Needs an NVIDIA GPU (24 GB fits the defaults) and the NVIDIA Container Toolkit on the host.
+# Start it together with the main file:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.vllm.yml up -d --build
+#
+# vLLM serves one model per server, so there are two: one answers questions, one creates embeddings.
+# Both share the GPU (VLLM_CHAT_GPU_SHARE + VLLM_EMBEDDING_GPU_SHARE must stay below 1). The first start
+# downloads the models from Hugging Face into the hf-cache volume, which can take a while.
+#
+# The backend picks these servers up on its very first start (when no organization settings exist yet).
+# On an install that already has settings, set them in Organization settings > Chat with code instead:
+# chat server http://vllm-chat:8000/v1 and embedding server http://vllm-embed:8000/v1.
+
+x-vllm: &vllm
+  image: ${VLLM_IMAGE:-vllm/vllm-openai:v0.10.1}
+  restart: unless-stopped
+  ipc: host
+  environment:
+    # Optional: a key both servers require (the backend sends it). Empty: no key.
+    VLLM_API_KEY: ${VLLM_API_KEY:-}
+    # Only needed for gated models on Hugging Face.
+    HUGGING_FACE_HUB_TOKEN: ${HF_TOKEN:-}
+  volumes:
+    - hf-cache:/root/.cache/huggingface
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: all
+            capabilities: [gpu]
+  healthcheck:
+    test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+    interval: 15s
+    timeout: 5s
+    retries: 10
+    start_period: 900s # first start downloads and loads the model
+
+services:
+  vllm-chat:
+    <<: *vllm
+    command:
+      - --model
+      - ${VLLM_CHAT_MODEL:-Qwen/Qwen2.5-Coder-7B-Instruct}
+      - --max-model-len
+      - "${VLLM_CHAT_MAX_LEN:-32768}"
+      - --gpu-memory-utilization
+      - "${VLLM_CHAT_GPU_SHARE:-0.75}"
+
+  vllm-embed:
+    <<: *vllm
+    command:
+      - --model
+      - ${VLLM_EMBEDDING_MODEL:-Qwen/Qwen3-Embedding-0.6B}
+      - --task
+      - embed
+      - --max-model-len
+      - "${VLLM_EMBEDDING_MAX_LEN:-8192}"
+      - --gpu-memory-utilization
+      - "${VLLM_EMBEDDING_GPU_SHARE:-0.15}"
+
+  api:
+    environment: &vllm-backend
+      OpenAICompatible__ChatBaseUrl: http://vllm-chat:8000/v1
+      OpenAICompatible__ChatModel: ${VLLM_CHAT_MODEL:-Qwen/Qwen2.5-Coder-7B-Instruct}
+      OpenAICompatible__ChatApiKey: ${VLLM_API_KEY:-}
+      OpenAICompatible__EmbeddingBaseUrl: http://vllm-embed:8000/v1
+      OpenAICompatible__EmbeddingModel: ${VLLM_EMBEDDING_MODEL:-Qwen/Qwen3-Embedding-0.6B}
+      OpenAICompatible__EmbeddingApiKey: ${VLLM_API_KEY:-}
+      OpenAICompatible__EmbeddingMaxInputTokens: ${VLLM_EMBEDDING_MAX_LEN:-8192}
+    depends_on:
+      vllm-chat:
+        condition: service_healthy
+      vllm-embed:
+        condition: service_healthy
+
+  worker:
+    environment: *vllm-backend
+    depends_on:
+      vllm-embed:
+        condition: service_healthy
+
+volumes:
+  hf-cache:

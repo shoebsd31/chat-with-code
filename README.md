@@ -144,6 +144,50 @@ curl http://localhost:8080/health/ready
 
 It prints `Healthy`.
 
+### Use self-hosted models (vLLM) or another OpenAI-compatible server
+
+Chat and embeddings can each use **Azure OpenAI** or any server with an **OpenAI-compatible API**:
+[vLLM](https://docs.vllm.ai), Ollama, LM Studio, TGI, OpenAI or OpenRouter. Choose per role in
+**Organization settings > Chat with code > Models and index** (projects can override it): the
+server address (the API root, ending in `/v1` for vLLM), the model name as the server serves it, an
+optional API key, and for embeddings the model's maximum input in tokens. You can mix them, for
+example vLLM for chat and Azure OpenAI for embeddings.
+
+**vLLM next to the backend with Docker Compose** (needs an NVIDIA GPU and the
+[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)):
+
+```bash
+cd deploy
+docker compose -f docker-compose.yml -f docker-compose.vllm.yml up -d --build
+```
+
+This starts two vLLM servers on the GPU (vLLM serves one model per server). The defaults fit a 24 GB
+GPU:
+
+| Server | Default model | GPU share | Setting in `.env` |
+|---|---|---|---|
+| `vllm-chat` | Qwen2.5-Coder-7B-Instruct, 32k context | 75% | `VLLM_CHAT_MODEL`, `VLLM_CHAT_MAX_LEN`, `VLLM_CHAT_GPU_SHARE` |
+| `vllm-embed` | Qwen3-Embedding-0.6B, 8k input | 15% | `VLLM_EMBEDDING_MODEL`, `VLLM_EMBEDDING_MAX_LEN`, `VLLM_EMBEDDING_GPU_SHARE` |
+
+The first start downloads the models into the `hf-cache` volume. On a new install the backend uses
+these servers automatically; on an existing one, enter `http://vllm-chat:8000/v1` and
+`http://vllm-embed:8000/v1` in the settings. Set `VLLM_API_KEY` to make both servers require a key.
+
+**Choosing models:**
+
+- **Chat:** any instruction-tuned model vLLM supports. Code models answer code questions best. With
+  48 GB or more, try Qwen2.5-Coder-32B-Instruct (AWQ). Give it at least a 16k context.
+- **Embeddings:** models with up to 1,536-dimension vectors work as they are (their vectors are
+  padded, which doesn't change search results); bigger ones need to support shorter vectors
+  (Matryoshka), such as the Qwen3-Embedding family. Set the maximum input to the model's limit
+  (`--max-model-len`): code is split into pieces that fit. Changing the embedding model, its server
+  or its maximum input re-indexes everything.
+- **Usage limits:** self-hosted models don't cost per token. Enter a notional price (for example
+  your GPU cost spread over the tokens you expect) to use allowances, or 0 to only record usage.
+
+After upgrading from a version without this, an admin sees a one-time notice in the settings asking
+to confirm the providers. Nothing changes until someone switches a role.
+
 ### Choose what to index
 
 In Azure DevOps, open **Project settings > Chat with code**. Under **Repositories**, select
@@ -437,6 +481,7 @@ nesting (for example `AzureDevOps__Organization`).
 | `AZURE_CLIENT_ID` | In Azure | — | Which user-assigned managed identity to use |
 | `ConnectionStrings:Metadata` | Yes | set by compose | PostgreSQL connection |
 | `AzureOpenAI:Endpoint`, `ApiKey`, `UseManagedIdentity`, `EmbeddingDeployment`, `ChatDeployment`, `EmbeddingDimensions` | First start | dimensions 1536 | Starting organization defaults (saved once) |
+| `OpenAICompatible:ChatBaseUrl`, `ChatModel`, `ChatApiKey`, `EmbeddingBaseUrl`, `EmbeddingModel`, `EmbeddingApiKey`, `EmbeddingMaxInputTokens` | First start | — | Starting OpenAI-compatible servers (vLLM, …) for chat and/or embeddings (saved once); a role uses one when its base URL is set. Set by `docker-compose.vllm.yml` |
 | `VectorStore:Kind`, `AzureSearchEndpoint`, `AzureSearchIndexName`, `AzureSearchApiKey` | First start | `PgVector` | Starting vector store (saved once, then managed in Azure DevOps) |
 | `Indexing:MaxFileSizeKb` | No | 500 | Larger files are skipped |
 | `Indexing:ExcludeGlobs` | No | — | Extra skip rules for every repository (`.gitignore` syntax) |

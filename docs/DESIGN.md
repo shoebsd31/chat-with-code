@@ -26,7 +26,7 @@ hosts.
 | Extension publishing | GitHub Actions: CI on pull requests; publishing on `extension-v*` tags or manually, signing in as an Entra app through GitHub OIDC (no stored secret). |
 | Where it appears | A hub **under Repos** ("Ask the Code"). Plus settings pages for admins. |
 | API keys | **Org admin sets defaults; project admins can override** for their project. Users never see keys. |
-| Model providers (v1) | **Azure OpenAI** only. The provider layer stays pluggable, so OpenAI, OpenRouter and local models can be added later. |
+| Model providers | **Azure OpenAI** or any **OpenAI-compatible** server (vLLM, Ollama, LM Studio, TGI, OpenAI, OpenRouter), chosen separately for chat and embeddings. |
 | Vector stores (v1) | **PostgreSQL + pgvector** and **Azure AI Search**. |
 | Branches | Default branch always, **plus branches an admin chooses**. |
 | Re-indexing | **Automatically on push** (changed files only), plus a manual "Re-index now" button. |
@@ -252,8 +252,27 @@ public interface IVectorStore   // v1: PgVectorStore, AzureAISearchStore
 
 The Azure OpenAI adapters use the official `Azure.AI.OpenAI` SDK. Chat requests send
 `max_completion_tokens` (not the legacy `max_tokens`) and no `temperature`, because reasoning
-models such as GPT-6 reject both. Later providers (OpenAI,
-OpenRouter, Ollama/vLLM) can share one OpenAI-compatible adapter.
+models such as GPT-6 reject both.
+
+**OpenAI-compatible servers** (vLLM first): chat and embeddings each have a provider
+(`ChatProvider`, `EmbeddingProvider`), and an OpenAI-compatible role has its own base URL and
+encrypted key, since vLLM serves one model per server. `ProviderChatModelFactory` and
+`ProviderEmbedderFactory` pick the adapter per role.
+
+- **Chat** streams through the OpenAI SDK pointed at the base URL, with token counts.
+- **Embeddings** are called directly with `encoding_format: "float"` (the SDK asks for base64, which
+  not every server supports). The index keeps 1,536-dimension vectors: smaller ones are zero-padded
+  (cosine similarity is unchanged), bigger ones are requested at 1,536 (`dimensions`, for Matryoshka
+  models), and others are refused with a clear message.
+- **Input limits:** `EmbeddingMaxInputTokens` sizes chunks (70% of it, minus room for the header)
+  and caps the embedding input (85%), leaving a margin because cl100k counts differently from the
+  model's tokenizer. It's part of `EmbeddingModelId`, so changing it re-indexes. Azure OpenAI's
+  `EmbeddingModelId` is unchanged from before, so upgrading doesn't re-index.
+- **Errors** name the likely vLLM fix: the model name (`--served-model-name`), the key
+  (`--api-key`), the context (`--max-model-len`), or an unreachable server.
+- **Upgrades:** the migration keeps the old provider for both roles and sets
+  `ProvidersConfirmed = false`, which shows a one-time notice until an admin confirms or saves.
+- **Docker Compose:** `deploy/docker-compose.vllm.yml` runs vLLM next to the backend.
 
 ### 3.6 Settings and keys
 
