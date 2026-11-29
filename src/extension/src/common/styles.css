@@ -18,6 +18,7 @@
   --cwc-danger-bg: var(--status-error-background, #fde7e9);
   --cwc-warn: var(--status-warning-foreground, #8a5300);
   --cwc-warn-bg: var(--status-warning-background, #fff4ce);
+  --cwc-info-bg: var(--status-info-background, #e6f2fb);
   --cwc-ok: var(--status-success-foreground, #107c10);
   --cwc-code-bg: rgba(var(--palette-neutral-4, 244, 244, 244), 1);
   --cwc-radius: 6px;
@@ -65,6 +66,8 @@ button { font: inherit; color: inherit; }
 .notice { border-radius: var(--cwc-radius); padding: 10px 14px; display: flex; gap: 10px; align-items: flex-start; }
 .notice.error { background: var(--cwc-danger-bg); color: var(--cwc-danger); }
 .notice.warn { background: var(--cwc-warn-bg); }
+.notice.info { background: var(--cwc-info-bg); }
+.confirm-providers { margin-bottom: 14px; align-items: center; flex-wrap: wrap; }
 .notice .grow { flex: 1; min-width: 0; }
 .notice strong { display: block; }
 
