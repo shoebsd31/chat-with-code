@@ -35,7 +35,9 @@ public sealed class ModelSettingsResolver(
         T? PickValue<T>(Func<ModelSettings, T?> value) where T : struct => (project is null ? null : value(project)) ?? (org is null ? null : value(org));
 
         var missing = new List<string>();
-        var provider = PickValue(s => s.Provider) ?? ModelProviderKind.AzureOpenAI;
+        var chatProvider = PickValue(s => s.ChatProvider) ?? ModelProviderKind.AzureOpenAI;
+        var embeddingProvider = PickValue(s => s.EmbeddingProvider) ?? ModelProviderKind.AzureOpenAI;
+        var chatDeployment = Pick(s => s.ChatDeployment);
         var endpoint = Pick(s => s.AzureOpenAIEndpoint);
         var embeddingDeployment = Pick(s => s.EmbeddingDeployment);
         var useManagedIdentity = PickValue(s => s.UseManagedIdentity) ?? false;
@@ -45,19 +47,43 @@ public sealed class ModelSettingsResolver(
         var searchIndex = Pick(s => s.AzureSearchIndexName);
         var protectedSearchKey = Pick(s => s.AzureSearchApiKeyProtected);
 
-        if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var endpointUri))
+        // Azure OpenAI is needed when embeddings use it, or chat uses it and a chat model is set.
+        var usesAzure = embeddingProvider == ModelProviderKind.AzureOpenAI ||
+            (chatProvider == ModelProviderKind.AzureOpenAI && !string.IsNullOrWhiteSpace(chatDeployment));
+        Uri? endpointUri = null;
+        if (usesAzure)
         {
-            missing.Add("Azure OpenAI endpoint");
+            if (!Uri.TryCreate(endpoint, UriKind.Absolute, out endpointUri))
+            {
+                missing.Add("Azure OpenAI endpoint");
+            }
+
+            if (!useManagedIdentity && protectedKey is null)
+            {
+                missing.Add("Azure OpenAI API key (or turn on managed identity)");
+            }
+        }
+        else if (Uri.TryCreate(endpoint, UriKind.Absolute, out var unused))
+        {
+            endpointUri = unused;
         }
 
         if (string.IsNullOrWhiteSpace(embeddingDeployment))
         {
-            missing.Add("embedding deployment");
+            missing.Add(embeddingProvider == ModelProviderKind.AzureOpenAI ? "embedding deployment" : "embedding model");
         }
 
-        if (!useManagedIdentity && protectedKey is null)
+        Uri? embeddingBaseUrl = null;
+        if (embeddingProvider == ModelProviderKind.OpenAICompatible && !TryHttpUrl(Pick(s => s.EmbeddingBaseUrl), out embeddingBaseUrl))
         {
-            missing.Add("Azure OpenAI API key (or turn on managed identity)");
+            missing.Add("embedding server address (OpenAI-compatible)");
+        }
+
+        Uri? chatBaseUrl = null;
+        if (chatProvider == ModelProviderKind.OpenAICompatible && !string.IsNullOrWhiteSpace(chatDeployment) &&
+            !TryHttpUrl(Pick(s => s.ChatBaseUrl), out chatBaseUrl))
+        {
+            missing.Add("chat server address (OpenAI-compatible)");
         }
 
         Uri? searchUri = null;
@@ -84,19 +110,39 @@ public sealed class ModelSettingsResolver(
             throw SettingsIncompleteException.For(missing);
         }
 
+        string? Decrypt(string? value) => value is null ? null : secrets.Unprotect(value);
         return new EffectiveModelSettings
         {
-            Provider = provider,
-            AzureOpenAIEndpoint = endpointUri!,
-            ChatDeployment = Pick(s => s.ChatDeployment),
+            ChatProvider = chatProvider,
+            EmbeddingProvider = embeddingProvider,
+            AzureOpenAIEndpoint = endpointUri,
+            ChatDeployment = chatDeployment,
             EmbeddingDeployment = embeddingDeployment!,
             EmbeddingDimensions = PickValue(s => s.EmbeddingDimensions) ?? 1536,
             UseManagedIdentity = useManagedIdentity,
-            ApiKey = protectedKey is null ? null : secrets.Unprotect(protectedKey),
+            ApiKey = Decrypt(protectedKey),
+            ChatBaseUrl = chatBaseUrl,
+            ChatApiKey = chatProvider == ModelProviderKind.OpenAICompatible ? Decrypt(Pick(s => s.ChatApiKeyProtected)) : null,
+            EmbeddingBaseUrl = embeddingBaseUrl,
+            EmbeddingApiKey = embeddingProvider == ModelProviderKind.OpenAICompatible ? Decrypt(Pick(s => s.EmbeddingApiKeyProtected)) : null,
+            EmbeddingMaxInputTokens = PickValue(s => s.EmbeddingMaxInputTokens),
             VectorStore = vectorStore,
             AzureSearchEndpoint = searchUri,
             AzureSearchIndexName = searchIndex,
-            AzureSearchApiKey = protectedSearchKey is null ? null : secrets.Unprotect(protectedSearchKey),
+            AzureSearchApiKey = Decrypt(protectedSearchKey),
         };
+    }
+
+    /// <summary>An absolute http(s) address. Plain http is allowed: vLLM often runs next to the backend in the same network.</summary>
+    public static bool TryHttpUrl(string? value, out Uri? uri)
+    {
+        uri = null;
+        if (!Uri.TryCreate(value?.Trim(), UriKind.Absolute, out var parsed) || (parsed.Scheme != Uri.UriSchemeHttp && parsed.Scheme != Uri.UriSchemeHttps))
+        {
+            return false;
+        }
+
+        uri = parsed;
+        return true;
     }
 }

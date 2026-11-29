@@ -58,7 +58,6 @@ public sealed class AzureOpenAIChatModelTests
 {
     private static readonly EffectiveModelSettings Settings = new()
     {
-        Provider = ModelProviderKind.AzureOpenAI,
         AzureOpenAIEndpoint = new Uri("https://contoso.openai.azure.com/"),
         ChatDeployment = "gpt-6-luna",
         EmbeddingDeployment = "embed",

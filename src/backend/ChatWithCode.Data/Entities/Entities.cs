@@ -24,13 +24,40 @@ public sealed class ModelSettings
     /// <summary>Azure DevOps project id. Null for the organization-level row.</summary>
     public Guid? ProjectId { get; set; }
 
-    public ModelProviderKind? Provider { get; set; }
+    /// <summary>Who answers questions. Null on the organization row means Azure OpenAI; on a project, inherit.</summary>
+    public ModelProviderKind? ChatProvider { get; set; }
+
+    /// <summary>Who creates embeddings (indexing and search). Same null rules as <see cref="ChatProvider"/>.</summary>
+    public ModelProviderKind? EmbeddingProvider { get; set; }
+
+    // Azure OpenAI connection, shared by chat and embeddings when they use Azure OpenAI.
     public string? AzureOpenAIEndpoint { get; set; }
-    public string? ChatDeployment { get; set; }
-    public string? EmbeddingDeployment { get; set; }
-    public int? EmbeddingDimensions { get; set; }
     public bool? UseManagedIdentity { get; set; }
     public string? ApiKeyProtected { get; set; }
+
+    /// <summary>The chat model: an Azure OpenAI deployment name, or the model name an OpenAI-compatible server serves.</summary>
+    public string? ChatDeployment { get; set; }
+
+    /// <summary>The embedding model: an Azure OpenAI deployment name, or the model name an OpenAI-compatible server serves.</summary>
+    public string? EmbeddingDeployment { get; set; }
+
+    /// <summary>Azure OpenAI text-embedding-3 dimensions.</summary>
+    public int? EmbeddingDimensions { get; set; }
+
+    // OpenAI-compatible servers (vLLM serves one model per server, so chat and embeddings each have their own).
+    public string? ChatBaseUrl { get; set; }
+    public string? ChatApiKeyProtected { get; set; }
+    public string? EmbeddingBaseUrl { get; set; }
+    public string? EmbeddingApiKeyProtected { get; set; }
+
+    /// <summary>The embedding model's longest input, in tokens. Chunks are sized to fit it. Null: OpenAI's 8,191.</summary>
+    public int? EmbeddingMaxInputTokens { get; set; }
+
+    /// <summary>
+    /// Organization row only: an admin has confirmed the chat and embedding providers since they became
+    /// separate settings. Until then the settings page asks them to check.
+    /// </summary>
+    public bool ProvidersConfirmed { get; set; }
 
     public VectorStoreKind? VectorStore { get; set; }
     public string? AzureSearchEndpoint { get; set; }

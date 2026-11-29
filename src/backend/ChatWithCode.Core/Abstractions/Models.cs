@@ -8,6 +8,13 @@ public interface IChatModel
     IAsyncEnumerable<ChatDelta> StreamAsync(ChatRequest request, CancellationToken cancellationToken);
 }
 
+/// <summary>Optional details an embedder can report, e.g. for the settings page's connection test.</summary>
+public interface IEmbedderDetails
+{
+    /// <summary>The model's own vector size when it differs from <see cref="IEmbedder.Dimensions"/> (padded or shortened), once known.</summary>
+    int? NativeDimensions { get; }
+}
+
 /// <summary>Turns text into vectors. Every index records which model and size built it.</summary>
 public interface IEmbedder
 {

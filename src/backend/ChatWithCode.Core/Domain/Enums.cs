@@ -10,6 +10,9 @@ public enum SettingScope
 public enum ModelProviderKind
 {
     AzureOpenAI,
+
+    /// <summary>Any server with an OpenAI-compatible API: vLLM, OpenAI, OpenRouter, Ollama, LM Studio, TGI, …</summary>
+    OpenAICompatible,
 }
 
 public enum VectorStoreKind

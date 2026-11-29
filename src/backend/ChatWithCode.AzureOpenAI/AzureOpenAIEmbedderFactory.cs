@@ -13,9 +13,9 @@ public sealed class AzureOpenAIEmbedderFactory(HttpClient? transport = null) : I
     public IEmbedder Create(EffectiveModelSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        if (settings.Provider != ModelProviderKind.AzureOpenAI)
+        if (settings.EmbeddingProvider != ModelProviderKind.AzureOpenAI)
         {
-            throw new NotSupportedException($"Model provider {settings.Provider} isn't supported yet.");
+            throw new NotSupportedException($"Embeddings use {settings.EmbeddingProvider}, not Azure OpenAI.");
         }
 
         var client = CreateClient(settings, transport);
@@ -24,6 +24,7 @@ public sealed class AzureOpenAIEmbedderFactory(HttpClient? transport = null) : I
 
     internal static AzureOpenAIClient CreateClient(EffectiveModelSettings settings, HttpClient? transport)
     {
+        var endpoint = settings.AzureOpenAIEndpoint ?? throw SettingsIncompleteException.For(["Azure OpenAI endpoint"]);
         var options = new AzureOpenAIClientOptions
         {
             RetryPolicy = new ClientRetryPolicy(maxRetries: 6),
@@ -37,10 +38,10 @@ public sealed class AzureOpenAIEmbedderFactory(HttpClient? transport = null) : I
 
         if (settings.UseManagedIdentity)
         {
-            return new AzureOpenAIClient(settings.AzureOpenAIEndpoint, new DefaultAzureCredential(), options);
+            return new AzureOpenAIClient(endpoint, new DefaultAzureCredential(), options);
         }
 
         var key = settings.ApiKey ?? throw new InvalidOperationException("No Azure OpenAI API key is configured.");
-        return new AzureOpenAIClient(settings.AzureOpenAIEndpoint, new ApiKeyCredential(key), options);
+        return new AzureOpenAIClient(endpoint, new ApiKeyCredential(key), options);
     }
 }

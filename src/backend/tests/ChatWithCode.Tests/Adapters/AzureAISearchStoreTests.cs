@@ -14,7 +14,6 @@ public sealed class AzureAISearchStoreTests
 
     private static readonly EffectiveModelSettings Settings = new()
     {
-        Provider = ModelProviderKind.AzureOpenAI,
         AzureOpenAIEndpoint = new Uri("https://contoso.openai.azure.com/"),
         EmbeddingDeployment = "embed",
         EmbeddingDimensions = 3072,

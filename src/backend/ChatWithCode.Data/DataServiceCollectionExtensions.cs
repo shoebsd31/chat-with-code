@@ -62,6 +62,7 @@ public static class DataServiceCollectionExtensions
 
         services.AddOptions<AzureOpenAIBootstrapOptions>().Bind(configuration.GetSection(AzureOpenAIBootstrapOptions.SectionName));
         services.AddOptions<VectorStoreBootstrapOptions>().Bind(configuration.GetSection(VectorStoreBootstrapOptions.SectionName));
+        services.AddOptions<OpenAICompatibleBootstrapOptions>().Bind(configuration.GetSection(OpenAICompatibleBootstrapOptions.SectionName));
         services.AddScoped<IModelSettingsResolver, ModelSettingsResolver>();
         services.AddScoped<ModelSettingsBootstrapper>();
         return services;

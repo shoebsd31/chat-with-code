@@ -18,13 +18,21 @@ public sealed record ModelSettingsDto(
     string? AzureSearchIndexName,
     SecretState AzureSearchApiKey,
     DateTimeOffset? UpdatedAt,
-    string? UpdatedBy);
+    string? UpdatedBy,
+    string? ChatProvider = null,
+    string? EmbeddingProvider = null,
+    string? ChatBaseUrl = null,
+    SecretState? ChatApiKey = null,
+    string? EmbeddingBaseUrl = null,
+    SecretState? EmbeddingApiKey = null,
+    int? EmbeddingMaxInputTokens = null);
 
 /// <param name="Organization">Organization defaults.</param>
 /// <param name="Project">The project's overrides, when a project was asked for.</param>
 /// <param name="CanEdit">Whether the signed-in user is a Chat with code admin.</param>
 /// <param name="Problem">Why the effective settings can't be used yet (missing values), or null when complete.</param>
-public sealed record SettingsResponse(ModelSettingsDto Organization, ModelSettingsDto? Project, bool CanEdit, string? Problem);
+/// <param name="ProvidersConfirmed">An admin has confirmed the chat and embedding providers since they became separate settings.</param>
+public sealed record SettingsResponse(ModelSettingsDto Organization, ModelSettingsDto? Project, bool CanEdit, string? Problem, bool ProvidersConfirmed = true);
 
 /// <summary>
 /// New values for one level. Text fields: the value, or null/empty to clear (on a project: to inherit).
@@ -40,7 +48,14 @@ public sealed record SaveSettingsRequest(
     string? VectorStore,
     string? AzureSearchEndpoint,
     string? AzureSearchIndexName,
-    string? AzureSearchApiKey);
+    string? AzureSearchApiKey,
+    string? ChatProvider = null,
+    string? EmbeddingProvider = null,
+    string? ChatBaseUrl = null,
+    string? ChatApiKey = null,
+    string? EmbeddingBaseUrl = null,
+    string? EmbeddingApiKey = null,
+    int? EmbeddingMaxInputTokens = null);
 
 /// <param name="ReindexQueued">Branches queued for a full re-index because the embedding settings changed.</param>
 public sealed record SaveSettingsResponse(SettingsResponse Settings, int ReindexQueued);
