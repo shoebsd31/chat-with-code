@@ -41,6 +41,9 @@ public static class AdminEndpoints
         admin.MapGet("/settings", (Guid? projectId, HttpContext http, AdminService service, CancellationToken ct) =>
             service.GetSettingsAsync(http.GetUserAccess(), projectId, ct));
 
+        admin.MapPost("/settings/confirm-providers", (HttpContext http, AdminService service, CancellationToken ct) =>
+            service.ConfirmProvidersAsync(http.GetUserAccess(), ct));
+
         admin.MapPut("/settings", (SaveSettingsRequest request, HttpContext http, AdminService service, CancellationToken ct) =>
             service.SaveSettingsAsync(http.GetUserAccess(), null, request, ct));
 

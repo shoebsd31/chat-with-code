@@ -101,6 +101,14 @@ export interface ModelSettings {
   azureSearchApiKey: SecretState;
   updatedAt: string | null;
   updatedBy: string | null;
+  /** "AzureOpenAI" or "OpenAICompatible"; null on a project means "use the organization's". */
+  chatProvider: string | null;
+  embeddingProvider: string | null;
+  chatBaseUrl: string | null;
+  chatApiKey: SecretState | null;
+  embeddingBaseUrl: string | null;
+  embeddingApiKey: SecretState | null;
+  embeddingMaxInputTokens: number | null;
 }
 
 export interface SettingsResponse {
@@ -108,6 +116,8 @@ export interface SettingsResponse {
   project: ModelSettings | null;
   canEdit: boolean;
   problem: string | null;
+  /** False on installs upgraded from before chat and embeddings had separate providers, until an admin confirms. */
+  providersConfirmed: boolean;
 }
 
 /** Secrets: null keeps the stored value, "" removes it, anything else replaces it. */
@@ -122,6 +132,13 @@ export interface SaveSettings {
   azureSearchEndpoint: string | null;
   azureSearchIndexName: string | null;
   azureSearchApiKey: string | null;
+  chatProvider: string | null;
+  embeddingProvider: string | null;
+  chatBaseUrl: string | null;
+  chatApiKey: string | null;
+  embeddingBaseUrl: string | null;
+  embeddingApiKey: string | null;
+  embeddingMaxInputTokens: number | null;
 }
 
 export interface CheckResult {
@@ -216,6 +233,7 @@ export interface AdminApi {
   settings(projectId?: string): Promise<SettingsResponse>;
   saveSettings(values: SaveSettings, projectId?: string): Promise<{ settings: SettingsResponse; reindexQueued: number }>;
   removeProjectSettings(projectId: string): Promise<void>;
+  confirmProviders(): Promise<SettingsResponse>;
   testSettings(projectId?: string): Promise<{ embedding: CheckResult; chat: CheckResult }>;
   repositories(projectId: string): Promise<AdminRepository[]>;
   branches(repositoryId: string): Promise<string[]>;
@@ -317,6 +335,7 @@ export function createApi(host: Host, baseUrl: string = BackendUrl, fetchImpl: F
       settings: (projectId) => getJson<SettingsResponse>(`/api/admin/settings${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ""}`),
       saveSettings: (values, projectId) => sendJson("PUT", project(projectId), values),
       removeProjectSettings: (projectId) => sendJson("DELETE", project(projectId)),
+      confirmProviders: () => sendJson("POST", "/api/admin/settings/confirm-providers"),
       testSettings: (projectId) => sendJson("POST", "/api/admin/settings/test", { projectId: projectId ?? null }),
       repositories: (projectId) => getJson<AdminRepository[]>(`/api/admin/projects/${encodeURIComponent(projectId)}/repositories`),
       branches: (repositoryId) => getJson<string[]>(`/api/admin/repositories/${encodeURIComponent(repositoryId)}/branches`),

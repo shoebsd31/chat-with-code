@@ -107,8 +107,19 @@ let orgSettings: ModelSettings = {
   azureSearchApiKey: empty,
   updatedAt: new Date(Date.now() - 86_400_000).toISOString(),
   updatedBy: "ada@contoso.com",
+  chatProvider: "AzureOpenAI",
+  embeddingProvider: "AzureOpenAI",
+  chatBaseUrl: null,
+  chatApiKey: empty,
+  embeddingBaseUrl: null,
+  embeddingApiKey: empty,
+  embeddingMaxInputTokens: null,
 };
-let projectSettings: ModelSettings = { ...Object.fromEntries(Object.keys(orgSettings).map((k) => [k, null])), apiKey: empty, azureSearchApiKey: empty } as ModelSettings;
+const blankProject = () =>
+  ({ ...Object.fromEntries(Object.keys(orgSettings).map((k) => [k, null])), apiKey: empty, azureSearchApiKey: empty, chatApiKey: empty, embeddingApiKey: empty }) as ModelSettings;
+let projectSettings: ModelSettings = blankProject();
+// "?upgraded" shows the one-time notice installs get after upgrading.
+let providersConfirmed = !new URLSearchParams(window.location.search).has("upgraded");
 
 let adminRepos: AdminRepository[] = [
   {
@@ -130,13 +141,15 @@ const apply = (current: ModelSettings, v: SaveSettings): ModelSettings => ({
   ...v,
   apiKey: v.apiKey === null ? current.apiKey : v.apiKey === "" ? empty : { isSet: true, hint: `…${v.apiKey.slice(-4)}` },
   azureSearchApiKey: v.azureSearchApiKey === null ? current.azureSearchApiKey : v.azureSearchApiKey === "" ? empty : { isSet: true, hint: `…${v.azureSearchApiKey.slice(-4)}` },
+  chatApiKey: v.chatApiKey === null ? current.chatApiKey : v.chatApiKey === "" ? empty : { isSet: true, hint: `…${v.chatApiKey.slice(-4)}` },
+  embeddingApiKey: v.embeddingApiKey === null ? current.embeddingApiKey : v.embeddingApiKey === "" ? empty : { isSet: true, hint: `…${v.embeddingApiKey.slice(-4)}` },
   updatedAt: new Date().toISOString(),
   updatedBy: "ada@contoso.com",
 });
 
 export function createMockApi(): Api {
   const isAdmin = new URLSearchParams(window.location.search).get("admin") !== "false";
-  const response = (projectId?: string) => ({ organization: orgSettings, project: projectId ? projectSettings : null, canEdit: isAdmin, problem: null });
+  const response = (projectId?: string) => ({ organization: orgSettings, project: projectId ? projectSettings : null, canEdit: isAdmin, problem: null, providersConfirmed });
   return {
     baseUrl: "https://chat.contoso.example (development stand-in)",
     info: async () => ({ name: "Chat with Code", version: "dev", organization: "contoso", extensionConnected: true }),
@@ -146,11 +159,19 @@ export function createMockApi(): Api {
       saveSettings: async (values, projectId) => {
         await delay(400);
         if (projectId) projectSettings = apply(projectSettings, values);
-        else orgSettings = apply(orgSettings, values);
+        else {
+          orgSettings = apply(orgSettings, values);
+          providersConfirmed = true;
+        }
         return { settings: response(projectId), reindexQueued: 0 };
       },
       removeProjectSettings: async () => {
-        projectSettings = { ...Object.fromEntries(Object.keys(orgSettings).map((k) => [k, null])), apiKey: empty, azureSearchApiKey: empty } as ModelSettings;
+        projectSettings = blankProject();
+      },
+      confirmProviders: async () => {
+        await delay(200);
+        providersConfirmed = true;
+        return response();
       },
       testSettings: async () => {
         await delay(900);

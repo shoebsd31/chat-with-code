@@ -502,10 +502,31 @@ namespace ChatWithCode.Data.Migrations
                         .HasColumnType("character varying(128)")
                         .HasColumnName("azure_search_index_name");
 
+                    b.Property<string>("ChatApiKeyProtected")
+                        .HasColumnType("text")
+                        .HasColumnName("chat_api_key_protected");
+
+                    b.Property<string>("ChatBaseUrl")
+                        .HasColumnType("text")
+                        .HasColumnName("chat_base_url");
+
                     b.Property<string>("ChatDeployment")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("chat_deployment");
+
+                    b.Property<string>("ChatProvider")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("chat_provider");
+
+                    b.Property<string>("EmbeddingApiKeyProtected")
+                        .HasColumnType("text")
+                        .HasColumnName("embedding_api_key_protected");
+
+                    b.Property<string>("EmbeddingBaseUrl")
+                        .HasColumnType("text")
+                        .HasColumnName("embedding_base_url");
 
                     b.Property<string>("EmbeddingDeployment")
                         .HasMaxLength(200)
@@ -516,6 +537,15 @@ namespace ChatWithCode.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("embedding_dimensions");
 
+                    b.Property<int?>("EmbeddingMaxInputTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("embedding_max_input_tokens");
+
+                    b.Property<string>("EmbeddingProvider")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("embedding_provider");
+
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uuid")
                         .HasColumnName("organization_id");
@@ -524,10 +554,9 @@ namespace ChatWithCode.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("project_id");
 
-                    b.Property<string>("Provider")
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)")
-                        .HasColumnName("provider");
+                    b.Property<bool>("ProvidersConfirmed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("providers_confirmed");
 
                     b.Property<string>("Scope")
                         .IsRequired()

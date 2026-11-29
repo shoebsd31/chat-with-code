@@ -49,8 +49,9 @@ builder.Services.AddAzureDevOps();
 builder.Services.AddPgVectorStore();
 builder.Services.AddAzureAISearchStore();
 builder.Services.AddScoped<IVectorStoreFactory, KeyedVectorStoreFactory>();
-builder.Services.AddSingleton<IEmbedderFactory>(new AzureOpenAIEmbedderFactory());
-builder.Services.AddSingleton<IChatModelFactory>(new AzureOpenAIChatModelFactory());
+// Azure OpenAI or an OpenAI-compatible server (vLLM, …), chosen per role in the settings.
+builder.Services.AddSingleton<IEmbedderFactory>(new ProviderEmbedderFactory());
+builder.Services.AddSingleton<IChatModelFactory>(new ProviderChatModelFactory());
 builder.Services.AddSingleton<ITokenCounter, Cl100kTokenCounter>();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<UserAccessService>();

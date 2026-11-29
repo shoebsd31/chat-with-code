@@ -56,7 +56,18 @@ public sealed class AdminService(
             ToDto(org),
             projectId is null ? null : ToDto(project),
             access.IsAdmin,
-            problem);
+            problem,
+            ProvidersConfirmed: org?.ProvidersConfirmed ?? true);
+    }
+
+    /// <summary>The admin checked the chat and embedding providers after upgrading; stop asking.</summary>
+    public async Task<SettingsResponse> ConfirmProvidersAsync(UserAccess access, CancellationToken ct)
+    {
+        RequireAdmin(access);
+        var orgId = await OrganizationIdAsync(ct);
+        await db.ModelSettings.Where(s => s.OrganizationId == orgId && s.ProjectId == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.ProvidersConfirmed, true), ct);
+        return await GetSettingsAsync(access, null, ct);
     }
 
     public async Task<SaveSettingsResponse> SaveSettingsAsync(UserAccess access, Guid? projectId, SaveSettingsRequest request, CancellationToken ct)
@@ -82,7 +93,19 @@ public sealed class AdminService(
             db.ModelSettings.Add(row);
         }
 
-        row.Provider = projectId is null ? ModelProviderKind.AzureOpenAI : null;
+        var isOrg = projectId is null;
+        row.ChatProvider = ParseProvider(request.ChatProvider) ?? (isOrg ? ModelProviderKind.AzureOpenAI : null);
+        row.EmbeddingProvider = ParseProvider(request.EmbeddingProvider) ?? (isOrg ? ModelProviderKind.AzureOpenAI : null);
+        row.ChatBaseUrl = Blank(request.ChatBaseUrl);
+        row.EmbeddingBaseUrl = Blank(request.EmbeddingBaseUrl);
+        row.EmbeddingMaxInputTokens = request.EmbeddingMaxInputTokens;
+        row.ChatApiKeyProtected = ApplySecret(row.ChatApiKeyProtected, request.ChatApiKey);
+        row.EmbeddingApiKeyProtected = ApplySecret(row.EmbeddingApiKeyProtected, request.EmbeddingApiKey);
+        if (isOrg)
+        {
+            row.ProvidersConfirmed = true; // saving the organization settings is a deliberate choice of providers
+        }
+
         row.AzureOpenAIEndpoint = Blank(request.AzureOpenAIEndpoint);
         row.ChatDeployment = Blank(request.ChatDeployment);
         row.EmbeddingDeployment = Blank(request.EmbeddingDeployment);
@@ -144,8 +167,12 @@ public sealed class AdminService(
         CheckResult embedding;
         try
         {
-            var vectors = await embedders.Create(settings).EmbedAsync(["Chat with code settings test"], ct);
-            embedding = new CheckResult(true, $"{settings.EmbeddingDeployment} returned a {vectors[0].Length}-dimension vector.");
+            var embedder = embedders.Create(settings);
+            var vectors = await embedder.EmbedAsync(["Chat with code settings test"], ct);
+            var native = (embedder as IEmbedderDetails)?.NativeDimensions;
+            embedding = new CheckResult(true, native is { } n && n != vectors[0].Length
+                ? $"{settings.EmbeddingDeployment} returned a {n}-dimension vector ({(n < vectors[0].Length ? "padded" : "shortened")} to {vectors[0].Length} for the index)."
+                : $"{settings.EmbeddingDeployment} returned a {vectors[0].Length}-dimension vector.");
         }
         catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or HttpRequestException)
         {
@@ -407,7 +434,17 @@ public sealed class AdminService(
         s?.AzureSearchIndexName,
         Secret(s?.AzureSearchApiKeyProtected),
         s?.UpdatedAt,
-        s?.UpdatedBy);
+        s?.UpdatedBy,
+        s?.ChatProvider?.ToString(),
+        s?.EmbeddingProvider?.ToString(),
+        s?.ChatBaseUrl,
+        Secret(s?.ChatApiKeyProtected),
+        s?.EmbeddingBaseUrl,
+        Secret(s?.EmbeddingApiKeyProtected),
+        s?.EmbeddingMaxInputTokens);
+
+    private static ModelProviderKind? ParseProvider(string? value) =>
+        Blank(value) is { } v && Enum.TryParse<ModelProviderKind>(v, ignoreCase: true, out var kind) ? kind : null;
 
     private string? ApplySecret(string? current, string? submitted) => submitted switch
     {
@@ -435,6 +472,27 @@ public sealed class AdminService(
             !System.Text.RegularExpressions.Regex.IsMatch(indexName, "^[a-z0-9][a-z0-9-]{1,127}$"))
         {
             problems.Add("The Azure AI Search index name must be 2 to 128 lowercase letters, digits or dashes, starting with a letter or digit.");
+        }
+
+        foreach (var (name, value) in new[] { ("chat", r.ChatProvider), ("embedding", r.EmbeddingProvider) })
+        {
+            if (Blank(value) is { } v && !Enum.TryParse<ModelProviderKind>(v, ignoreCase: true, out _))
+            {
+                problems.Add($"Unknown {name} provider '{v}'. Use AzureOpenAI or OpenAICompatible.");
+            }
+        }
+
+        foreach (var (name, value) in new[] { ("chat", r.ChatBaseUrl), ("embedding", r.EmbeddingBaseUrl) })
+        {
+            if (Blank(value) is { } url && !ModelSettingsResolver.TryHttpUrl(url, out _))
+            {
+                problems.Add($"The {name} server address must be an http:// or https:// address, like http://vllm:8000/v1.");
+            }
+        }
+
+        if (r.EmbeddingMaxInputTokens is < 128 or > 1_000_000)
+        {
+            problems.Add("The embedding model's maximum input must be between 128 and 1,000,000 tokens.");
         }
 
         if (r.EmbeddingDimensions is < 256 or > 3072)

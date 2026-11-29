@@ -82,7 +82,8 @@ public sealed class SchemaTests(PostgresFixture postgres)
         Id = Guid.NewGuid(),
         OrganizationId = organizationId,
         Scope = SettingScope.Organization,
-        Provider = ModelProviderKind.AzureOpenAI,
+        ChatProvider = ModelProviderKind.AzureOpenAI,
+        EmbeddingProvider = ModelProviderKind.AzureOpenAI,
         VectorStore = VectorStoreKind.PgVector,
         UpdatedAt = DateTimeOffset.UtcNow,
     };

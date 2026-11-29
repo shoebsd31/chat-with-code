@@ -44,6 +44,15 @@ public sealed class RepositoryIndexer(
     /// <summary>Hard cap for one embedding input (model limit is 8,191 tokens).</summary>
     private const int MaxEmbeddingTokens = 8000;
 
+    /// <summary>
+    /// Chunk size and embedding cap for the embedding model. OpenAI's models take 8,191 tokens; models served
+    /// by vLLM and others often take far less (512–8,192), and reject longer input. Counted with cl100k, which
+    /// differs a little from the model's own tokenizer, so leave a margin, plus room for the file/symbol header.
+    /// </summary>
+    internal static (int ChunkTokens, int EmbeddingTokens) Limits(int? maxInputTokens) => maxInputTokens is { } max
+        ? (Math.Clamp((int)(max * 0.7) - 64, 64, new ChunkingOptions().MaxTokens), Math.Max(96, (int)(max * 0.85)))
+        : (new ChunkingOptions().MaxTokens, MaxEmbeddingTokens);
+
     public async Task HandleAsync(IndexJobContext job, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(job);
@@ -62,6 +71,8 @@ public sealed class RepositoryIndexer(
 
         var settings = await settingsResolver.ResolveAsync(repo.AdoProjectId, cancellationToken);
         var embedder = embedders.Create(settings);
+        var (chunkTokens, embeddingTokens) = Limits(settings.EmbeddingMaxInputTokens);
+        var jobChunkers = settings.EmbeddingMaxInputTokens is null ? chunkers : new ChunkerSelector(tokens, new ChunkingOptions { MaxTokens = chunkTokens });
         var store = vectorStores.Create(settings);
         await store.EnsureIndexAsync(new IndexSpec(embedder.ModelId, embedder.Dimensions), cancellationToken);
 
@@ -142,7 +153,7 @@ public sealed class RepositoryIndexer(
         var done = 0;
         foreach (var batch in changed.Chunk(FilesPerBatch))
         {
-            await IndexBatchAsync(branch.Id, target, commit, batch, embedder, store, cancellationToken);
+            await IndexBatchAsync(branch.Id, target, commit, batch, embedder, store, jobChunkers, embeddingTokens, cancellationToken);
             done += batch.Length;
             await db.IndexedBranches.Where(b => b.Id == branch.Id)
                 .ExecuteUpdateAsync(s => s.SetProperty(b => b.ProgressDone, done), cancellationToken);
@@ -183,7 +194,8 @@ public sealed class RepositoryIndexer(
     }
 
     private async Task IndexBatchAsync(
-        Guid branchId, RepoBranch target, string commit, AdoTreeEntry[] files, IEmbedder embedder, IVectorStore store, CancellationToken cancellationToken)
+        Guid branchId, RepoBranch target, string commit, AdoTreeEntry[] files, IEmbedder embedder, IVectorStore store,
+        ChunkerSelector jobChunkers, int embeddingTokens, CancellationToken cancellationToken)
     {
         // Download in parallel.
         var contents = new ConcurrentDictionary<string, byte[]>(StringComparer.Ordinal);
@@ -210,7 +222,7 @@ public sealed class RepositoryIndexer(
             }
 
             var language = LanguageDetector.Detect(file.Path);
-            var chunks = chunkers.For(language).Chunk(file.Path, text);
+            var chunks = jobChunkers.For(language).Chunk(file.Path, text);
             record.ChunkCount = chunks.Count;
             for (var i = 0; i < chunks.Count; i++)
             {
@@ -219,7 +231,7 @@ public sealed class RepositoryIndexer(
         }
 
         // Embed.
-        var inputs = pending.Select(p => EmbeddingText(p.File.Path, p.Language, p.Chunk)).ToList();
+        var inputs = pending.Select(p => EmbeddingText(p.File.Path, p.Language, p.Chunk, embeddingTokens)).ToList();
         var vectors = inputs.Count == 0 ? [] : await embedder.EmbedAsync(inputs, cancellationToken);
         if (vectors.Count != inputs.Count)
         {
@@ -242,7 +254,7 @@ public sealed class RepositoryIndexer(
     }
 
     /// <summary>What gets embedded: a short header (file, language, symbol) plus the code, capped to the model limit.</summary>
-    internal string EmbeddingText(string path, string language, TextChunk chunk)
+    internal string EmbeddingText(string path, string language, TextChunk chunk, int maxTokens = MaxEmbeddingTokens)
     {
         var header = new StringBuilder()
             .Append("File: ").Append(path).Append('\n')
@@ -253,7 +265,7 @@ public sealed class RepositoryIndexer(
         }
 
         var text = header.Append('\n').Append(chunk.Content).ToString();
-        while (tokens.Count(text) > MaxEmbeddingTokens)
+        while (tokens.Count(text) > maxTokens)
         {
             text = text[..(text.Length * 9 / 10)];
         }

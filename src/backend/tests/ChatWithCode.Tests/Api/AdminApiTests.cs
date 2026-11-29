@@ -72,6 +72,53 @@ public sealed class AdminApiTests(PostgresFixture postgres)
         Assert.DoesNotContain("sk-secret-value", raw, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Admin_points_chat_and_embeddings_at_vllm_and_keys_stay_hidden()
+    {
+        await using var app = await AdminApp.CreateAsync(postgres);
+        var request = new SaveSettingsRequest(
+            null, "Qwen/Qwen2.5-Coder-7B-Instruct", "Qwen/Qwen3-Embedding-0.6B", null, null, null, "PgVector", null, null, null,
+            ChatProvider: "OpenAICompatible", EmbeddingProvider: "OpenAICompatible",
+            ChatBaseUrl: "http://vllm-chat:8000/v1", ChatApiKey: "vllm-chat-key-9876",
+            EmbeddingBaseUrl: "http://vllm-embed:8000/v1", EmbeddingMaxInputTokens: 8192);
+
+        var saved = await (await app.Admin.PutAsJsonAsync(Url("/api/admin/settings"), request)).Content.ReadFromJsonAsync<SaveSettingsResponse>();
+
+        var org = saved!.Settings.Organization;
+        Assert.Null(saved.Settings.Problem); // complete without any Azure OpenAI settings
+        Assert.Equal(("OpenAICompatible", "OpenAICompatible"), (org.ChatProvider, org.EmbeddingProvider));
+        Assert.Equal(("http://vllm-chat:8000/v1", "http://vllm-embed:8000/v1", 8192), (org.ChatBaseUrl, org.EmbeddingBaseUrl, org.EmbeddingMaxInputTokens));
+        Assert.Equal(new SecretState(true, "…9876"), org.ChatApiKey);
+        Assert.False(org.EmbeddingApiKey!.IsSet);
+        Assert.True(saved.Settings.ProvidersConfirmed);
+        Assert.DoesNotContain("vllm-chat-key", await app.Admin.GetStringAsync(Url("/api/admin/settings")), StringComparison.Ordinal);
+
+        var bad = await app.Admin.PutAsJsonAsync(Url("/api/admin/settings"), request with { EmbeddingBaseUrl = "vllm-embed:8000", EmbeddingMaxInputTokens = 10 });
+        var problem = await bad.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+        Assert.Contains("http:// or https://", problem, StringComparison.Ordinal);
+        Assert.Contains("between 128 and 1,000,000", problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Existing_installs_are_asked_once_to_confirm_their_providers()
+    {
+        await using var app = await AdminApp.CreateAsync(postgres);
+        await app.Admin.PutAsJsonAsync(Url("/api/admin/settings"), OrgSettings("sk-1234567890"));
+        await using (var db = app.Db.NewContext())
+        {
+            await db.ModelSettings.ExecuteUpdateAsync(s => s.SetProperty(x => x.ProvidersConfirmed, false)); // as after the upgrade migration
+        }
+
+        Assert.False((await app.Admin.GetFromJsonAsync<SettingsResponse>(Url("/api/admin/settings")))!.ProvidersConfirmed);
+        Assert.Equal(HttpStatusCode.Forbidden, (await app.Member.PostAsync(Url("/api/admin/settings/confirm-providers"), null)).StatusCode);
+
+        var confirmed = await (await app.Admin.PostAsync(Url("/api/admin/settings/confirm-providers"), null)).Content.ReadFromJsonAsync<SettingsResponse>();
+
+        Assert.True(confirmed!.ProvidersConfirmed);
+        Assert.Equal("AzureOpenAI", confirmed.Organization.ChatProvider);
+    }
+
     [Theory]
     [InlineData("http://contoso.openai.azure.com/", 1536, "https://")]
     [InlineData("https://contoso.openai.azure.com/", 3072, "1536 dimensions")]

@@ -8,25 +8,45 @@ namespace ChatWithCode.Core.Abstractions;
 /// </summary>
 public sealed record EffectiveModelSettings
 {
-    public required ModelProviderKind Provider { get; init; }
-    public required Uri AzureOpenAIEndpoint { get; init; }
+    public ModelProviderKind ChatProvider { get; init; } = ModelProviderKind.AzureOpenAI;
+    public ModelProviderKind EmbeddingProvider { get; init; } = ModelProviderKind.AzureOpenAI;
+
+    /// <summary>Set when chat or embeddings use Azure OpenAI.</summary>
+    public Uri? AzureOpenAIEndpoint { get; init; }
     public string? ChatDeployment { get; init; }
     public required string EmbeddingDeployment { get; init; }
     public required int EmbeddingDimensions { get; init; }
     public bool UseManagedIdentity { get; init; }
     public string? ApiKey { get; init; }
 
+    /// <summary>OpenAI-compatible chat server (when <see cref="ChatProvider"/> is OpenAICompatible), e.g. http://vllm-chat:8000/v1.</summary>
+    public Uri? ChatBaseUrl { get; init; }
+    public string? ChatApiKey { get; init; }
+
+    /// <summary>OpenAI-compatible embedding server (when <see cref="EmbeddingProvider"/> is OpenAICompatible).</summary>
+    public Uri? EmbeddingBaseUrl { get; init; }
+    public string? EmbeddingApiKey { get; init; }
+
+    /// <summary>The embedding model's longest input in tokens; null means OpenAI's limit (8,191).</summary>
+    public int? EmbeddingMaxInputTokens { get; init; }
+
     public required VectorStoreKind VectorStore { get; init; }
     public Uri? AzureSearchEndpoint { get; init; }
     public string? AzureSearchIndexName { get; init; }
     public string? AzureSearchApiKey { get; init; }
 
-    /// <summary>Identifies the embedding model an index was built with. A change means a full re-index.</summary>
-    public string EmbeddingModelId => $"azure-openai:{AzureOpenAIEndpoint.Host}/{EmbeddingDeployment}";
+    /// <summary>
+    /// Identifies the embedding model an index was built with. A change means a full re-index.
+    /// (The Azure OpenAI form is unchanged from earlier versions, so upgrading doesn't re-index.)
+    /// </summary>
+    public string EmbeddingModelId => EmbeddingProvider == ModelProviderKind.OpenAICompatible
+        ? $"openai-compatible:{EmbeddingBaseUrl?.Authority}{EmbeddingBaseUrl?.AbsolutePath.TrimEnd('/')}/{EmbeddingDeployment}" +
+          (EmbeddingMaxInputTokens is { } max ? $"@{max}" : "")
+        : $"azure-openai:{AzureOpenAIEndpoint?.Host}/{EmbeddingDeployment}";
 
     // Keep secrets out of logs and exception messages.
     public override string ToString() =>
-        $"{Provider} {AzureOpenAIEndpoint} embed={EmbeddingDeployment}({EmbeddingDimensions}) chat={ChatDeployment} store={VectorStore}";
+        $"chat={ChatProvider}:{ChatDeployment} embed={EmbeddingProvider}:{EmbeddingDeployment}({EmbeddingDimensions}) store={VectorStore}";
 }
 
 public interface IModelSettingsResolver

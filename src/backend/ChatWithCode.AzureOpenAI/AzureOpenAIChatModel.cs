@@ -12,7 +12,27 @@ public sealed class AzureOpenAIChatModel(AzureOpenAIClient client, string deploy
 {
     private readonly ChatClient _chat = client.GetChatClient(deployment);
 
-    public async IAsyncEnumerable<ChatDelta> StreamAsync(ChatRequest request, [EnumeratorCancellation] CancellationToken cancellationToken)
+    public IAsyncEnumerable<ChatDelta> StreamAsync(ChatRequest request, CancellationToken cancellationToken) =>
+        ChatStreaming.StreamAsync(_chat, request, Translate, cancellationToken);
+
+    private static InvalidOperationException Translate(ClientResultException ex) => ex.Status switch
+    {
+        401 or 403 => new InvalidOperationException(
+            "Azure OpenAI refused the request. Check the API key, or that the backend's managed identity has the " +
+            "'Cognitive Services OpenAI User' role on the Azure OpenAI resource.", ex),
+        404 => new InvalidOperationException("Azure OpenAI couldn't find the chat deployment. Check the deployment name.", ex),
+        429 => new InvalidOperationException("Azure OpenAI is busy (rate limit reached). Try again in a minute.", ex),
+        400 when ex.Message.Contains("content_filter", StringComparison.OrdinalIgnoreCase) =>
+            new InvalidOperationException("Azure OpenAI's content filter blocked this request. Try rephrasing the question.", ex),
+        _ => new InvalidOperationException($"Azure OpenAI returned an error ({ex.Status}).", ex),
+    };
+}
+
+/// <summary>Streaming chat over the OpenAI SDK, shared by Azure OpenAI and OpenAI-compatible servers.</summary>
+internal static class ChatStreaming
+{
+    public static async IAsyncEnumerable<ChatDelta> StreamAsync(
+        ChatClient chat, ChatRequest request, Func<ClientResultException, Exception> translate, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         var messages = new List<OpenAI.Chat.ChatMessage> { new SystemChatMessage(request.SystemPrompt) };
@@ -20,22 +40,21 @@ public sealed class AzureOpenAIChatModel(AzureOpenAIClient client, string deploy
             ? (OpenAI.Chat.ChatMessage)new UserChatMessage(m.Content)
             : new AssistantChatMessage(m.Content)));
 
-        // No temperature: reasoning models (GPT-5 and later) reject it.
+        // No temperature: reasoning models (GPT-5 and later) reject it, and servers use the model's default otherwise.
         var options = new ChatCompletionOptions();
         if (request.MaxOutputTokens is { } max)
         {
-            // Sent as max_completion_tokens (see MaxCompletionTokensPolicy).
             options.MaxOutputTokenCount = max;
         }
 
         AsyncCollectionResult<StreamingChatCompletionUpdate> updates;
         try
         {
-            updates = _chat.CompleteChatStreamingAsync(messages, options, cancellationToken);
+            updates = chat.CompleteChatStreamingAsync(messages, options, cancellationToken);
         }
         catch (ClientResultException ex)
         {
-            throw Translate(ex);
+            throw translate(ex);
         }
 
         await using var enumerator = updates.GetAsyncEnumerator(cancellationToken);
@@ -53,7 +72,7 @@ public sealed class AzureOpenAIChatModel(AzureOpenAIClient client, string deploy
             }
             catch (ClientResultException ex)
             {
-                throw Translate(ex);
+                throw translate(ex);
             }
 
             var text = string.Concat(update.ContentUpdate.Select(p => p.Text));
@@ -67,18 +86,6 @@ public sealed class AzureOpenAIChatModel(AzureOpenAIClient client, string deploy
             }
         }
     }
-
-    private static InvalidOperationException Translate(ClientResultException ex) => ex.Status switch
-    {
-        401 or 403 => new InvalidOperationException(
-            "Azure OpenAI refused the request. Check the API key, or that the backend's managed identity has the " +
-            "'Cognitive Services OpenAI User' role on the Azure OpenAI resource.", ex),
-        404 => new InvalidOperationException("Azure OpenAI couldn't find the chat deployment. Check the deployment name.", ex),
-        429 => new InvalidOperationException("Azure OpenAI is busy (rate limit reached). Try again in a minute.", ex),
-        400 when ex.Message.Contains("content_filter", StringComparison.OrdinalIgnoreCase) =>
-            new InvalidOperationException("Azure OpenAI's content filter blocked this request. Try rephrasing the question.", ex),
-        _ => new InvalidOperationException($"Azure OpenAI returned an error ({ex.Status}).", ex),
-    };
 }
 
 /// <summary>Creates the chat model from the effective settings.</summary>
@@ -87,9 +94,9 @@ public sealed class AzureOpenAIChatModelFactory(HttpClient? transport = null) : 
     public IChatModel Create(EffectiveModelSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        if (settings.Provider != ModelProviderKind.AzureOpenAI)
+        if (settings.ChatProvider != ModelProviderKind.AzureOpenAI)
         {
-            throw new NotSupportedException($"Model provider {settings.Provider} isn't supported yet.");
+            throw new NotSupportedException($"Chat uses {settings.ChatProvider}, not Azure OpenAI.");
         }
 
         if (string.IsNullOrWhiteSpace(settings.ChatDeployment))

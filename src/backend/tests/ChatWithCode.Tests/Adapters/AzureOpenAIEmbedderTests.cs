@@ -14,7 +14,6 @@ public sealed class AzureOpenAIEmbedderTests
 {
     private static readonly EffectiveModelSettings Settings = new()
     {
-        Provider = ModelProviderKind.AzureOpenAI,
         AzureOpenAIEndpoint = new Uri("https://contoso.openai.azure.com/"),
         EmbeddingDeployment = "embed-small",
         EmbeddingDimensions = 4,

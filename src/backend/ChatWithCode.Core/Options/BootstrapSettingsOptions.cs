@@ -28,3 +28,21 @@ public sealed class VectorStoreBootstrapOptions
     public string? AzureSearchIndexName { get; set; }
     public string? AzureSearchApiKey { get; set; }
 }
+
+/// <summary>
+/// Optional starting values for OpenAI-compatible servers such as vLLM (the "OpenAICompatible" section).
+/// Chat uses the server when ChatBaseUrl is set, embeddings when EmbeddingBaseUrl is set; otherwise
+/// that role uses Azure OpenAI. Saved once, like <see cref="AzureOpenAIBootstrapOptions"/>.
+/// </summary>
+public sealed class OpenAICompatibleBootstrapOptions
+{
+    public const string SectionName = "OpenAICompatible";
+
+    public string? ChatBaseUrl { get; set; }
+    public string? ChatApiKey { get; set; }
+    public string? ChatModel { get; set; }
+    public string? EmbeddingBaseUrl { get; set; }
+    public string? EmbeddingApiKey { get; set; }
+    public string? EmbeddingModel { get; set; }
+    public int? EmbeddingMaxInputTokens { get; set; }
+}
